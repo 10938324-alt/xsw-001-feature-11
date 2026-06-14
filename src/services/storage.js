@@ -12,7 +12,8 @@ export function loadState(fallbackState) {
     return {
       items: Array.isArray(parsed.items) ? parsed.items : fallbackState.items,
       villagers: Array.isArray(parsed.villagers) ? parsed.villagers : fallbackState.villagers,
-      reviews: Array.isArray(parsed.reviews) ? parsed.reviews : fallbackState.reviews
+      reviews: Array.isArray(parsed.reviews) ? parsed.reviews : fallbackState.reviews,
+      publishLogs: Array.isArray(parsed.publishLogs) ? parsed.publishLogs : fallbackState.publishLogs || []
     }
   } catch {
     return fallbackState

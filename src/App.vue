@@ -19,12 +19,17 @@ const {
   getOwner,
   getItemAverageRating,
   leaderboard,
-  marketStats
+  marketStats,
+  getRemainingPublishCount,
+  canPublishToday,
+  getNextResetTime,
+  DAILY_PUBLISH_LIMIT
 } = useMarketplace()
 
 const filters = ref({ ...DEFAULT_FILTERS })
 const selectedItemId = ref(null)
 const activePanel = ref('detail')
+const publishError = ref('')
 
 const filteredItems = computed(() => {
   return items.value.filter((item) => {
@@ -53,12 +58,18 @@ function selectItem(itemId) {
 
 function showPublishPanel() {
   activePanel.value = 'publish'
+  publishError.value = ''
 }
 
 function handleCreateItem(payload) {
-  const created = addItem(payload)
-  selectedItemId.value = created.id
-  activePanel.value = 'detail'
+  try {
+    publishError.value = ''
+    const created = addItem(payload)
+    selectedItemId.value = created.id
+    activePanel.value = 'detail'
+  } catch (error) {
+    publishError.value = error.message
+  }
 }
 </script>
 
@@ -116,6 +127,10 @@ function handleCreateItem(payload) {
         <PublishForm
           v-else-if="activePanel === 'publish'"
           :villagers="villagers"
+          :get-remaining-count="getRemainingPublishCount"
+          :can-publish="canPublishToday"
+          :daily-limit="DAILY_PUBLISH_LIMIT"
+          :error-message="publishError"
           @create="handleCreateItem"
         />
         <Leaderboard v-else :villagers="leaderboard" />

@@ -2,24 +2,37 @@ import { computed, ref, watch } from 'vue'
 import { seedItems, seedReviews, seedVillagers } from '../data/seedData'
 import { loadState, saveState } from '../services/storage'
 
+const DAILY_PUBLISH_LIMIT = 3
+
 const initialState = loadState({
   items: seedItems,
   villagers: seedVillagers,
-  reviews: seedReviews
+  reviews: seedReviews,
+  publishLogs: []
 })
+
+function getTodayDateStr() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
 
 export function useMarketplace() {
   const items = ref(initialState.items)
   const villagers = ref(initialState.villagers)
   const reviews = ref(initialState.reviews)
+  const publishLogs = ref(initialState.publishLogs || [])
 
   watch(
-    [items, villagers, reviews],
+    [items, villagers, reviews, publishLogs],
     () => {
       saveState({
         items: items.value,
         villagers: villagers.value,
-        reviews: reviews.value
+        reviews: reviews.value,
+        publishLogs: publishLogs.value
       })
     },
     { deep: true }
@@ -55,17 +68,71 @@ export function useMarketplace() {
       .sort((a, b) => b.score - a.score)
   })
 
+  function getDailyPublishCount(villagerId) {
+    const today = getTodayDateStr()
+    const fromItems = items.value.filter(
+      (item) => item.ownerId === villagerId && item.createdAt === today
+    ).length
+    const fromLogs = publishLogs.value.filter(
+      (log) => log.villagerId === villagerId && log.date === today
+    ).length
+    return Math.max(fromItems, fromLogs)
+  }
+
+  function getRemainingPublishCount(villagerId) {
+    const used = getDailyPublishCount(villagerId)
+    return Math.max(0, DAILY_PUBLISH_LIMIT - used)
+  }
+
+  function canPublishToday(villagerId) {
+    return getRemainingPublishCount(villagerId) > 0
+  }
+
+  function getNextResetTime() {
+    const now = new Date()
+    const tomorrow = new Date(now)
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    tomorrow.setHours(0, 0, 0, 0)
+    const diffMs = tomorrow - now
+    const hours = Math.floor(diffMs / (1000 * 60 * 60))
+    const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60))
+    return { hours, minutes, totalMs: diffMs }
+  }
+
   function addItem(payload) {
+    const today = getTodayDateStr()
     const owner = villagers.value.find((villager) => villager.id === payload.ownerId)
+
+    if (!canPublishToday(payload.ownerId)) {
+      const resetTime = getNextResetTime()
+      const error = new Error(
+        `今日发布已达上限（${DAILY_PUBLISH_LIMIT}条），请明日再来。\n距离明天零点将重置发布次数，还有约 ${resetTime.hours}小时${resetTime.minutes}分钟。`
+      )
+      error.code = 'DAILY_LIMIT_EXCEEDED'
+      error.resetTime = resetTime
+      throw error
+    }
+
     const created = {
       ...payload,
       id: `item-${crypto.randomUUID()}`,
       village: owner?.village ?? payload.village,
       status: '可交换',
-      createdAt: new Date().toISOString().slice(0, 10)
+      createdAt: today
     }
 
     items.value = [created, ...items.value]
+
+    publishLogs.value = [
+      {
+        villagerId: payload.ownerId,
+        date: today,
+        itemId: created.id,
+        timestamp: Date.now()
+      },
+      ...publishLogs.value
+    ]
+
     return created
   }
 
@@ -121,7 +188,12 @@ export function useMarketplace() {
     getOwner,
     getItemAverageRating,
     leaderboard,
-    marketStats
+    marketStats,
+    getDailyPublishCount,
+    getRemainingPublishCount,
+    canPublishToday,
+    getNextResetTime,
+    DAILY_PUBLISH_LIMIT
   }
 }
 

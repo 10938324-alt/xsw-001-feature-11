@@ -444,6 +444,97 @@ dd {
   border: 1px solid var(--border);
 }
 
+.quota-info {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(79, 111, 70, 0.1);
+  border: 1px solid rgba(79, 111, 70, 0.25);
+}
+
+.quota-info p {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.quota-info strong {
+  color: var(--leaf);
+  font-size: 16px;
+}
+
+.quota-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 252, 240, 0.7);
+  overflow: hidden;
+}
+
+.quota-used {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--leaf);
+  transition: width 0.3s ease;
+}
+
+.quota-info.quota-warn {
+  background: rgba(191, 143, 69, 0.12);
+  border-color: rgba(191, 143, 69, 0.3);
+}
+
+.quota-info.quota-warn strong {
+  color: var(--field);
+}
+
+.quota-info.quota-warn .quota-used {
+  background: var(--field);
+}
+
+.quota-info.quota-full {
+  background: rgba(155, 79, 47, 0.1);
+  border-color: rgba(155, 79, 47, 0.3);
+}
+
+.quota-info.quota-full p {
+  color: var(--clay);
+}
+
+.quota-info.quota-full .quota-used {
+  background: var(--clay);
+}
+
+.error-alert {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: rgba(155, 79, 47, 0.1);
+  border: 1px solid rgba(155, 79, 47, 0.35);
+}
+
+.error-alert p {
+  margin: 0;
+  color: var(--clay);
+  font-size: 14px;
+  line-height: 1.6;
+  font-weight: 600;
+  white-space: pre-line;
+}
+
+.primary-action:disabled,
+.secondary-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  background: rgba(200, 190, 170, 0.3);
+}
+
 .star-rating {
   display: inline-flex;
   align-items: center;
