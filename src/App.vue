@@ -23,6 +23,7 @@ const {
   getRemainingPublishCount,
   canPublishToday,
   getNextResetTime,
+  isTimeSkewed,
   DAILY_PUBLISH_LIMIT
 } = useMarketplace()
 
@@ -30,6 +31,7 @@ const filters = ref({ ...DEFAULT_FILTERS })
 const selectedItemId = ref(null)
 const activePanel = ref('detail')
 const publishError = ref('')
+const publishFormRef = ref(null)
 
 const filteredItems = computed(() => {
   return items.value.filter((item) => {
@@ -67,6 +69,9 @@ function handleCreateItem(payload) {
     const created = addItem(payload)
     selectedItemId.value = created.id
     activePanel.value = 'detail'
+    if (publishFormRef.value) {
+      publishFormRef.value.resetForm()
+    }
   } catch (error) {
     publishError.value = error.message
   }
@@ -125,12 +130,14 @@ function handleCreateItem(payload) {
           @review="addReview"
         />
         <PublishForm
+          ref="publishFormRef"
           v-else-if="activePanel === 'publish'"
           :villagers="villagers"
           :get-remaining-count="getRemainingPublishCount"
           :can-publish="canPublishToday"
           :daily-limit="DAILY_PUBLISH_LIMIT"
           :error-message="publishError"
+          :is-time-skewed="isTimeSkewed()"
           @create="handleCreateItem"
         />
         <Leaderboard v-else :villagers="leaderboard" />

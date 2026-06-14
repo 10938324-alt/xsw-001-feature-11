@@ -3,12 +3,19 @@ import { seedItems, seedReviews, seedVillagers } from '../data/seedData'
 import { loadState, saveState } from '../services/storage'
 
 const DAILY_PUBLISH_LIMIT = 3
+const PAGE_LOAD_PERF_TIME = typeof performance !== 'undefined' ? performance.now() : 0
 
 const initialState = loadState({
   items: seedItems,
   villagers: seedVillagers,
   reviews: seedReviews,
-  publishLogs: []
+  publishLogs: [],
+  timeSecurity: {
+    lastSysTime: 0,
+    lastPerfTimeAtSave: 0,
+    clockSkewDetected: false,
+    totalPublishCount: 0
+  }
 })
 
 function getTodayDateStr() {
@@ -19,20 +26,74 @@ function getTodayDateStr() {
   return `${year}-${month}-${day}`
 }
 
+function getPerfTime() {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now()
+}
+
 export function useMarketplace() {
   const items = ref(initialState.items)
   const villagers = ref(initialState.villagers)
   const reviews = ref(initialState.reviews)
   const publishLogs = ref(initialState.publishLogs || [])
+  const timeSecurity = ref(initialState.timeSecurity || {
+    lastSysTime: 0,
+    lastPerfTimeAtSave: 0,
+    clockSkewDetected: false,
+    totalPublishCount: 0
+  })
+
+  function checkTimeSecurity() {
+    const nowSys = Date.now()
+    const nowPerf = getPerfTime()
+    const lastSys = timeSecurity.value.lastSysTime
+    const lastPerfAtSave = timeSecurity.value.lastPerfTimeAtSave
+
+    if (lastSys > 0) {
+      const sysDiff = nowSys - lastSys
+      const perfDiff = nowPerf - lastPerfAtSave
+      const skewThreshold = 60000
+
+      if (sysDiff < -skewThreshold) {
+        timeSecurity.value.clockSkewDetected = true
+      } else if (Math.abs(sysDiff - perfDiff) > skewThreshold * 2) {
+        timeSecurity.value.clockSkewDetected = true
+      }
+    }
+
+    timeSecurity.value.lastSysTime = nowSys
+    timeSecurity.value.lastPerfTimeAtSave = nowPerf
+
+    return !timeSecurity.value.clockSkewDetected
+  }
+
+  function getEffectiveDailyCount(villagerId) {
+    const today = getTodayDateStr()
+    const fromItems = items.value.filter(
+      (item) => item.ownerId === villagerId && item.createdAt === today
+    ).length
+    const fromLogs = publishLogs.value.filter(
+      (log) => log.villagerId === villagerId && log.date === today
+    ).length
+    const baseCount = Math.max(fromItems, fromLogs)
+
+    if (timeSecurity.value.clockSkewDetected) {
+      const estimatedDayCount = Math.ceil(timeSecurity.value.totalPublishCount / 7)
+      return Math.max(baseCount, Math.min(estimatedDayCount, DAILY_PUBLISH_LIMIT))
+    }
+
+    return baseCount
+  }
 
   watch(
-    [items, villagers, reviews, publishLogs],
+    [items, villagers, reviews, publishLogs, timeSecurity],
     () => {
+      checkTimeSecurity()
       saveState({
         items: items.value,
         villagers: villagers.value,
         reviews: reviews.value,
-        publishLogs: publishLogs.value
+        publishLogs: publishLogs.value,
+        timeSecurity: timeSecurity.value
       })
     },
     { deep: true }
@@ -69,14 +130,7 @@ export function useMarketplace() {
   })
 
   function getDailyPublishCount(villagerId) {
-    const today = getTodayDateStr()
-    const fromItems = items.value.filter(
-      (item) => item.ownerId === villagerId && item.createdAt === today
-    ).length
-    const fromLogs = publishLogs.value.filter(
-      (log) => log.villagerId === villagerId && log.date === today
-    ).length
-    return Math.max(fromItems, fromLogs)
+    return getEffectiveDailyCount(villagerId)
   }
 
   function getRemainingPublishCount(villagerId) {
@@ -86,6 +140,10 @@ export function useMarketplace() {
 
   function canPublishToday(villagerId) {
     return getRemainingPublishCount(villagerId) > 0
+  }
+
+  function isTimeSkewed() {
+    return timeSecurity.value.clockSkewDetected
   }
 
   function getNextResetTime() {
@@ -100,18 +158,28 @@ export function useMarketplace() {
   }
 
   function addItem(payload) {
+    checkTimeSecurity()
+
     const today = getTodayDateStr()
     const owner = villagers.value.find((villager) => villager.id === payload.ownerId)
 
     if (!canPublishToday(payload.ownerId)) {
       const resetTime = getNextResetTime()
-      const error = new Error(
-        `今日发布已达上限（${DAILY_PUBLISH_LIMIT}条），请明日再来。\n距离明天零点将重置发布次数，还有约 ${resetTime.hours}小时${resetTime.minutes}分钟。`
-      )
+      let message = `今日发布已达上限（${DAILY_PUBLISH_LIMIT}条），请明日再来。\n距离明天零点将重置发布次数，还有约 ${resetTime.hours}小时${resetTime.minutes}分钟。`
+
+      if (timeSecurity.value.clockSkewDetected) {
+        message = `发布失败：检测到系统时间可能被调整，为公平起见暂无法发布。\n请将设备时间恢复正常后重试。`
+      }
+
+      const error = new Error(message)
       error.code = 'DAILY_LIMIT_EXCEEDED'
       error.resetTime = resetTime
+      error.timeSkewed = timeSecurity.value.clockSkewDetected
       throw error
     }
+
+    const nowSys = Date.now()
+    const nowPerf = getPerfTime()
 
     const created = {
       ...payload,
@@ -128,10 +196,15 @@ export function useMarketplace() {
         villagerId: payload.ownerId,
         date: today,
         itemId: created.id,
-        timestamp: Date.now()
+        timestamp: nowSys,
+        perfTime: nowPerf
       },
       ...publishLogs.value
     ]
+
+    timeSecurity.value.lastSysTime = nowSys
+    timeSecurity.value.lastPerfTimeAtSave = nowPerf
+    timeSecurity.value.totalPublishCount = (timeSecurity.value.totalPublishCount || 0) + 1
 
     return created
   }
@@ -193,6 +266,7 @@ export function useMarketplace() {
     getRemainingPublishCount,
     canPublishToday,
     getNextResetTime,
+    isTimeSkewed,
     DAILY_PUBLISH_LIMIT
   }
 }

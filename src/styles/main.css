@@ -520,6 +520,21 @@ dd {
   white-space: pre-line;
 }
 
+.warning-alert {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(191, 143, 69, 0.12);
+  border: 1px solid rgba(191, 143, 69, 0.35);
+}
+
+.warning-alert p {
+  margin: 0;
+  color: var(--field);
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 600;
+}
+
 .primary-action:disabled,
 .secondary-action:disabled {
   opacity: 0.5;

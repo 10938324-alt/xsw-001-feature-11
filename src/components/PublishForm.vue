@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { CATEGORIES, CONDITIONS, EXCHANGE_TYPES } from '../constants/options'
 import { fileToBase64 } from '../utils/fileToBase64'
 
+const DRAFT_STORAGE_KEY = 'village-swap-board:publish-draft'
+
 const props = defineProps({
   villagers: {
     type: Array,
@@ -23,15 +25,20 @@ const props = defineProps({
   errorMessage: {
     type: String,
     default: ''
+  },
+  isTimeSkewed: {
+    type: Boolean,
+    default: false
   }
 })
 
-const emit = defineEmits(['create'])
+const emit = defineEmits(['create', 'success'])
 
 const form = reactive(createEmptyForm(props.villagers[0]?.id ?? ''))
 const isReadingFile = ref(false)
 const remainingCount = ref(0)
 const countdownTimer = ref(null)
+const draftTimer = ref(null)
 
 const canSubmit = computed(() => {
   return remainingCount.value > 0 && !isReadingFile.value
@@ -54,10 +61,56 @@ function setupCountdown() {
   }, 60000)
 }
 
+function loadDraft() {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY)
+    if (!raw) return
+    const draft = JSON.parse(raw)
+    if (draft && typeof draft === 'object') {
+      Object.assign(form, {
+        ownerId: draft.ownerId || form.ownerId,
+        name: draft.name || '',
+        category: draft.category || '农具',
+        condition: draft.condition || '较新',
+        exchangeType: draft.exchangeType || '现金',
+        expected: draft.expected || '',
+        contact: draft.contact || '',
+        description: draft.description || '',
+        photo: draft.photo || ''
+      })
+    }
+  } catch {
+  }
+}
+
+function saveDraft() {
+  try {
+    window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ ...form }))
+  } catch {
+  }
+}
+
+function clearDraft() {
+  try {
+    window.localStorage.removeItem(DRAFT_STORAGE_KEY)
+  } catch {
+  }
+}
+
+function scheduleSaveDraft() {
+  if (draftTimer.value) {
+    clearTimeout(draftTimer.value)
+  }
+  draftTimer.value = setTimeout(() => {
+    saveDraft()
+  }, 500)
+}
+
 watch(
   () => form.ownerId,
   () => {
     updateRemainingCount()
+    scheduleSaveDraft()
   }
 )
 
@@ -70,7 +123,16 @@ watch(
   }
 )
 
+watch(
+  () => [form.name, form.category, form.condition, form.exchangeType, form.expected, form.contact, form.description, form.photo],
+  () => {
+    scheduleSaveDraft()
+  },
+  { deep: true }
+)
+
 onMounted(() => {
+  loadDraft()
   updateRemainingCount()
   setupCountdown()
 })
@@ -79,6 +141,10 @@ onBeforeUnmount(() => {
   if (countdownTimer.value) {
     clearInterval(countdownTimer.value)
   }
+  if (draftTimer.value) {
+    clearTimeout(draftTimer.value)
+  }
+  saveDraft()
 })
 
 async function handlePhoto(event) {
@@ -93,7 +159,11 @@ async function handlePhoto(event) {
 function submit() {
   if (!canSubmit.value) return
   emit('create', { ...form })
+}
+
+function resetForm() {
   Object.assign(form, createEmptyForm(form.ownerId))
+  clearDraft()
   updateRemainingCount()
 }
 
@@ -110,11 +180,19 @@ function createEmptyForm(ownerId) {
     photo: ''
   }
 }
+
+defineExpose({
+  resetForm
+})
 </script>
 
 <template>
   <form class="publish-form" @submit.prevent="submit">
     <h2>发布闲置物品</h2>
+
+    <div v-if="isTimeSkewed" class="warning-alert">
+      <p>⚠️ 检测到系统时间可能不准确，可能影响每日发布次数的计算。<br>请确保设备时间设置正确，以保证公平使用。</p>
+    </div>
 
     <div class="quota-info" :class="{ 'quota-warn': remainingCount <= 1, 'quota-full': remainingCount === 0 }">
       <div class="quota-bar">
